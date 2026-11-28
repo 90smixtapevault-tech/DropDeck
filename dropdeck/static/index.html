@@ -17,6 +17,17 @@
     <div class="row"><input id="link" placeholder="Google Drive or Dropbox share link"><button id="addLink">Add link</button></div>
     <div class="row"><label class="btn">Music / iTunes library XML<input id="xml" type="file" accept=".xml" hidden></label>
       <select id="playlists" hidden></select><button id="addPlaylist" hidden>Add playlist</button></div>
+    <h2>Playlists <span class="dim">(AI mixes and plays them)</span></h2>
+    <div class="row"><input id="plName" placeholder="Playlist name"><button id="plSave">Save ticked as playlist</button></div>
+    <div class="row"><select id="plPick"></select><button id="plAdd">Add ticked</button><button id="plDel">Delete</button></div>
+    <ol id="plSongs"></ol>
+    <div class="row wrap">
+      <button id="plPlay" class="primary">Auto-mix &amp; play</button>
+      <label title="Plays again from the top until you stop it"><input type="checkbox" id="plLoop"> Loop (stepping away)</label>
+      <label><input type="checkbox" id="plReorder"> Let AI reorder</label>
+    </div>
+    <audio id="deck" controls hidden></audio>
+    <div id="plInfo" class="dim"></div>
     <h2>Crates <span class="dim">(drag songs onto one)</span></h2>
     <div id="crates" class="row wrap"></div>
     <div class="row"><input id="crateName" placeholder="New crate name"><button id="newCrate">Add crate</button><button id="delCrate" hidden>Delete crate</button></div>

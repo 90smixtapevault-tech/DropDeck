@@ -3,7 +3,7 @@ import json, queue, secrets, shutil, subprocess, tempfile, threading, time, uuid
 from pathlib import Path
 from flask import Flask, request, jsonify, send_file, send_from_directory, abort
 from .core import HOME, OUTPUT, GOV, IS_MAC, Cancelled, thermal_state
-from . import library, mixer, models, importers, planner, stats, db, sections
+from . import library, mixer, models, importers, planner, stats, db, sections, playback
 
 TOKEN = secrets.token_urlsafe(24)
 STATIC = Path(__file__).parent / "static"
@@ -72,7 +72,7 @@ def state():
     rev = db.revision
     same = request.args.get("rev") == str(rev)
     return jsonify(rev=rev, tracks=None if same else list(library.load().values()),
-                   crates=None if same else db.crates(), jobs=list(jobs.values())[-12:],
+                   crates=None if same else db.crates(), playlists=None if same else db.playlists(), jobs=list(jobs.values())[-12:],
                    models=models.status(), stats=stats.read(), mode=GOV.mode, note=GOV.note, output=str(OUTPUT))
 
 
@@ -170,6 +170,35 @@ def crate_member(cid, tid):
     return jsonify(ok=True)
 
 
+@app.post("/api/playlists")
+def save_playlist():
+    d = request.json
+    return jsonify(id=db.save_playlist(d.get("name", ""), d.get("tracks", [])))
+
+
+@app.delete("/api/playlists/<int:pid>")
+def drop_playlist(pid):
+    db.delete_playlist(pid)
+    return jsonify(ok=True)
+
+
+@app.post("/api/playlists/<int:pid>/play")
+def play_playlist(pid):
+    d = request.json
+    return submit("Playlist", lambda p: playback.build(
+        pid, bool(d.get("loop")), bool(d.get("reorder")), bool(d.get("allow_overlap")), p))
+
+
+@app.get("/api/playback/<name>")
+def playback_file(name):
+    return send_from_directory(playback.FOLDER, name, conditional=True)
+
+
+@app.post("/api/awake")
+def awake():
+    return jsonify(awake=playback.awake(bool(request.json.get("on"))))
+
+
 @app.post("/api/track/<tid>")
 def annotate(tid):
     info = library.load().get(tid)
@@ -208,7 +237,7 @@ def aimix():
         raise ValueError("Tick at least two songs (or add two picks)")
     return submit("AI Mix", lambda p: planner.ai_mix(
         clips, bpm, d.get("style", "auto"), bool(d.get("keep_order")), bool(d.get("allow_overlap")),
-        max(0.0, min(float(d.get("minutes") or 0), 600)), p))
+        max(0.0, min(float(d.get("minutes") or 0), 600)), p, bool(d.get("loop"))))
 
 
 @app.post("/api/choose-folder")

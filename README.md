@@ -5,6 +5,10 @@
 - **Vocal clash prevention:** transition regions are checked with the stem model; layering voices needs **Allow vocal overlap**.
 - **Crates, notes, favorites, cues, history** in a local SQLite library. Unchanged files are not re-analysed.
 - **Modes:** Quiet (default), Balanced, Performance, with heat, CPU, GPU and memory readings.
+- **Playlists:** save ticked songs in order, press **Auto-mix & play**. **Loop** blends the last song back into the first.
+- **Long sessions:** the whole playlist is mixed once (resting between steps in Quiet mode), then simply played from
+  disk. Playing it again unchanged does no mixing. The Mac is kept from idle-sleeping only while it plays; closing the
+  lid still sleeps it. The 3 most recent playlist mixes are kept (about 600 MB per hour).
 - Exports a tracklist, YouTube chapters and a cue sheet. `dropdeck/plugins.py` is where new export plugins go.
 
 **Honest limits:** ordering, styles and scores are rules working on the analysis. Section names (verse, chorus and so
@@ -12,10 +16,7 @@ on) are estimates from loudness and short stem excerpts: check and correct them.
 the finished mix. Cover art, video and music-generation plugins are not built.
 
 ## Install
-1. Unzip.
-2. Open Terminal, type `bash ` (with a space), drag `Install.command` into the window, press Return.
-   Needs Python 3.11-3.13 (python.org installer is fine) and internet.
-3. Open DropDeck from your home Applications folder and click **Download models** once.
+Use `DropDeck.dmg` from the GitHub build, drag DropDeck to Applications, then click **Download models** once.
 
 ## Use
 1. Add music: drop files, add a folder, paste a share link, or load a Music library XML

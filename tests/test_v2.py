@@ -119,4 +119,32 @@ models.stems = lambda x, gov=True: None
 assert mixer.transition(a, b, "stems", 126)[1] == "echo"
 s1 = c.get("/api/state", headers=H).json
 assert c.get(f"/api/state?rev={s1['rev']}", headers=H).json["tracks"] is None
+# playlists: saved in order, auto-mixed, reused, and the loop point is continuous
+from dropdeck import playback
+models.installed = lambda m: False
+pid = c.post("/api/playlists", headers=H, json={"name": "Road", "tracks": ids[:3]}).json["id"]
+assert db.playlists()[0]["tracks"] == ids[:3]
+first = wait(c.post(f"/api/playlists/{pid}/play", headers=H, json={"loop": True}))
+assert [x[1] for x in first["tracklist"]] == [library.load()[i]["title"] for i in ids[:3]]
+again = wait(c.post(f"/api/playlists/{pid}/play", headers=H, json={"loop": True}))
+assert again["reused"] and again["file"] == first["file"]
+assert c.get(f"/api/playback/{first['file']}?token={TOKEN}").status_code == 200
+straight = wait(c.post(f"/api/playlists/{pid}/play", headers=H, json={"loop": False}))
+assert straight["file"] != first["file"]
+x = decode(playback.FOLDER / first["file"])
+jump = np.abs(x[0] - x[-1]).max()
+usual = np.percentile(np.abs(np.diff(x[:SR * 5], axis=0)), 99.99)
+print("loop seam jump", round(float(jump), 4), "normal sample step", round(float(usual), 4))
+assert jump <= max(usual * 2, .02)
+assert np.abs(x[-SR:]).max() > .05, "a looping mix must not fade out"
+# every looping transition style keeps the seam continuous
+for style in mixer.DEFAULT_BARS:
+    clips = [{"track": i, "start": 20, "end": 60, "style": style, "bars": 4} for i in ids[:2]]
+    parts = []
+    mixer.render(clips, 125, parts.append, loop=True)
+    y = np.concatenate(parts)
+    assert np.abs(y[0] - y[-1]).max() <= .1, (style, float(np.abs(y[0] - y[-1]).max()))
+assert c.post("/api/awake", headers=H, json={"on": True}).json == {"awake": False}  # not a Mac here
+c.delete(f"/api/playlists/{pid}", headers=H)
+assert db.playlists() == []
 print("V2 PASSED")

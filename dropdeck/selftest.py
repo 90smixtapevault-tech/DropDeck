@@ -1,7 +1,7 @@
 """Checks the real models and (optionally) live share links. Fails loudly if a fallback was used."""
 import os, platform, shutil, tempfile, time
 import numpy as np
-from . import models, importers, library, mixer, planner, stats
+from . import models, importers, library, mixer, planner, stats, playback, db
 from .core import SR, GOV, thermal_state, write_wav
 
 
@@ -82,6 +82,27 @@ def run():
                 for i in ids:
                     library.remove(i)
 
+    def playlist():
+        with tempfile.TemporaryDirectory() as td:
+            ids = []
+            for n in range(2):
+                wav = os.path.join(td, f"{n}.wav")
+                write_wav(wav, tone(60 + n) * (.7 + .2 * n))
+                ids.append(library.add(wav, f"selftest list {n}"))
+            pid = db.save_playlist("selftest", ids)
+            try:
+                made = playback.build(pid, loop=True)
+                assert (playback.FOLDER / made["file"]).stat().st_size > 1_000_000
+                assert playback.build(pid, loop=True)["reused"]
+                assert playback.awake(True), "caffeinate did not start"
+                playback.awake(False)
+                for f in playback.FOLDER.glob(made["file"][:-4] + "*"):
+                    f.unlink()
+            finally:
+                db.delete_playlist(pid)
+                for i in ids:
+                    library.remove(i)
+
     def meters():
         s = stats.read()
         assert s["cpu"] is not None and s["heat"], s
@@ -94,6 +115,7 @@ def run():
     check("instruction model", director)
     check("stem-blended mix export", full_mix)
     check("AI Mix end to end", ai_mix)
+    check("looping playlist", playlist)
     check("meters", meters)
     for var in ("DRIVE_TEST_LINK", "DROPBOX_TEST_LINK"):
         link = os.environ.get(var)

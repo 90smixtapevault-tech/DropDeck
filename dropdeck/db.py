@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, size INTEGER, mtime REAL
 CREATE TABLE IF NOT EXISTS crates(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL);
 CREATE TABLE IF NOT EXISTS crate_tracks(crate INTEGER, track TEXT, PRIMARY KEY(crate, track));
 CREATE TABLE IF NOT EXISTS history(id INTEGER PRIMARY KEY, a TEXT, b TEXT, style TEXT, bars INTEGER, score REAL, at REAL);
+CREATE TABLE IF NOT EXISTS playlists(id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, tracks TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS kv(key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -114,6 +115,30 @@ def crate_set(cid, tid, member):
             c.execute("INSERT OR IGNORE INTO crate_tracks VALUES(?,?)", (cid, tid))
         else:
             c.execute("DELETE FROM crate_tracks WHERE crate=? AND track=?", (cid, tid))
+
+
+def playlists():
+    with connect() as c:
+        have = {r[0] for r in c.execute("SELECT id FROM tracks")}
+        rows = c.execute("SELECT id,name,tracks FROM playlists ORDER BY id").fetchall()
+    return [{"id": i, "name": n, "tracks": [t for t in json.loads(x) if t in have]} for i, n, x in rows]
+
+
+def save_playlist(name, tracks):
+    name = str(name).strip()[:60]
+    if not name:
+        raise ValueError("Give the playlist a name")
+    if not isinstance(tracks, list) or not all(isinstance(t, str) for t in tracks):
+        raise ValueError("Bad playlist")
+    with connect() as c:
+        c.execute("INSERT INTO playlists(name,tracks) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET tracks=excluded.tracks",
+                  (name, json.dumps(tracks[:500])))
+        return c.execute("SELECT id FROM playlists WHERE name=?", (name,)).fetchone()[0]
+
+
+def delete_playlist(pid):
+    with connect() as c:
+        c.execute("DELETE FROM playlists WHERE id=?", (pid,))
 
 
 def log_transition(a, b, style, bars, score):

@@ -2,7 +2,7 @@ const TOKEN = location.hash.slice(1) || sessionStorage.getItem('t') || '';
 try { sessionStorage.setItem('t', TOKEN); } catch {}
 const $ = id => document.getElementById(id);
 let tracks = [], current = null, sel = null, clips = [], seen = new Set(), stopAt = null;
-let loaded = false, crates = [], crate = 0, plan = {}, rev = 0;
+let loaded = false, crates = [], crate = 0, plan = {}, rev = 0, lists = [], listId = 0;
 const ticked = new Set();
 const STYLES = { auto: 'Auto', blend: 'Smooth Blend', long: 'Long Blend', club: 'Club Blend', radio: 'Radio Mix', megamix: 'Megamix Mode', echo: 'Echo Out', filter: 'Filter Sweep', cut: 'Quick Cut', drums_first: 'Drum Mix', lift: 'Energy Lift', stems: 'Vocal-safe (stems)' };
 const BARS = { blend: 16, long: 32, club: 16, radio: 4, megamix: 8, echo: 4, filter: 8, cut: 4, drums_first: 16, lift: 8, stems: 16, auto: 16 };
@@ -32,7 +32,7 @@ async function refresh() {
   if (first) { const saved = await api('/api/set'); clips = saved.clips; $('bpm').value = saved.bpm; loaded = true; }
   rev = s.rev;
   if (s.tracks) {
-    tracks = s.tracks; crates = s.crates;
+    tracks = s.tracks; crates = s.crates; lists = s.playlists; drawLists();
     clips = clips.filter(c => byId(c.track));
     if (current) current = byId(current.id) || null;
     drawCrates(); drawTracks(); drawSong(); drawSet();
@@ -61,7 +61,7 @@ async function poll() {
   clearTimeout(timer);
   if (!document.hidden || busy) await refresh();
   clearTimeout(timer);
-  timer = setTimeout(poll, busy || Object.keys(waiting).length ? 1000 : 5000);
+  timer = setTimeout(poll, busy || Object.keys(waiting).length ? 1000 : $('deck').paused ? 5000 : 15000);
 }
 const byId = id => tracks.find(t => t.id === id);
 async function start(path, body, then) { const d = await api(path, body); if (then) waiting[d.job] = then; busy = true; poll(); }
@@ -126,6 +126,53 @@ $('tickAll').onclick = () => { const v = visible(), all = v.every(t => ticked.ha
 $('newCrate').onclick = async () => { await api('/api/crates', { name: $('crateName').value }); $('crateName').value = ''; refresh(); };
 $('delCrate').onclick = async () => { await api('/api/crates/' + crate, null, 'DELETE'); crate = 0; refresh(); };
 
+// ---------- playlists ----------
+const deck = $('deck');
+const currentList = () => lists.find(p => p.id === listId);
+function drawLists() {
+  if (!currentList()) listId = lists[0]?.id || 0;
+  $('plPick').replaceChildren(...(lists.length ? lists.map(p => el('option', { value: p.id }, `${p.name} (${p.tracks.length})`)) : [el('option', { value: 0 }, 'No playlists yet')]));
+  $('plPick').value = listId;
+  const p = currentList();
+  const put = async songs => { await api('/api/playlists', { name: p.name, tracks: songs }); refresh(); };
+  const move = (i, d) => { const s = [...p.tracks], j = i + d; if (j >= 0 && j < s.length) { [s[i], s[j]] = [s[j], s[i]]; put(s); } };
+  $('plSongs').replaceChildren(...(p?.tracks || []).map((id, i) => el('li', {}, el('span', { className: 'name' }, `${i + 1}. ${byId(id)?.title || ''}`),
+    el('button', { onclick: () => move(i, -1) }, '↑'), el('button', { onclick: () => move(i, 1) }, '↓'),
+    el('button', { onclick: () => put(p.tracks.filter((_, n) => n !== i)) }, '×'))));
+}
+$('plPick').onchange = e => { listId = +e.target.value; drawLists(); };
+$('plSave').onclick = async () => {
+  if (ticked.size < 2) return say('Tick at least two songs, in the order you want them');
+  listId = (await api('/api/playlists', { name: $('plName').value, tracks: [...ticked] })).id;
+  $('plName').value = ''; ticked.clear(); drawTracks(); refresh();
+};
+$('plAdd').onclick = async () => {
+  const p = currentList();
+  if (!p || !ticked.size) return say('Pick a playlist and tick some songs');
+  await api('/api/playlists', { name: p.name, tracks: [...p.tracks, ...[...ticked].filter(t => !p.tracks.includes(t))] });
+  ticked.clear(); drawTracks(); refresh();
+};
+$('plDel').onclick = async () => { if (listId) { await api('/api/playlists/' + listId, null, 'DELETE'); refresh(); } };
+$('plPlay').onclick = () => {
+  if (!listId) return say('Save a playlist first');
+  deck.pause();
+  start(`/api/playlists/${listId}/play`, { loop: $('plLoop').checked, reorder: $('plReorder').checked, allow_overlap: $('overlap').checked }, r => {
+    deck.hidden = false; deck.loop = $('plLoop').checked; deck.dataset.seamless = r.loop ? '1' : '';
+    deck.src = url('/api/playback/' + r.file);
+    $('plInfo').textContent = (r.reused ? 'Already mixed, reusing it. ' : '') + r.tracklist.map(x => `${x[0]} ${x[1]}`).join(' · ');
+    showReport('Playlist mix', r.report);
+    deck.play().catch(() => say('Mix ready: press play'));
+  });
+};
+$('plLoop').onchange = e => {
+  deck.loop = e.target.checked;
+  if (e.target.checked && deck.src && !deck.dataset.seamless) say('Looping. Press Auto-mix & play again for a blended loop point');
+  if (!e.target.checked && deck.dataset.seamless) say('Loop off: this mix ends on the blend back into song 1');
+};
+const awake = on => api('/api/awake', { on }).catch(() => {});
+deck.onplay = () => awake(true);
+deck.onpause = deck.onended = () => awake(false);
+
 // ---------- waveform ----------
 async function openTrack(t) {
   current = t; sel = null;
@@ -165,7 +212,7 @@ function zones() {
     const p = plan[i];
     if (!p) return;
     if (c.track === current.id) out.push(p.out);
-    if (clips[i + 1]?.track === current.id) out.push(p.in);
+    if (clips[(i + 1) % clips.length]?.track === current.id) out.push(p.in);
   });
   if (!out.length && current.sections?.length) {
     const first = current.sections[0], last = current.sections[current.sections.length - 1];

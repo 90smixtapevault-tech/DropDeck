@@ -53,7 +53,7 @@ def order(infos):
         nxt = min(left, key=lambda i: (pair_cost(infos[seq[-1]], infos[i]), i))
         seq.append(nxt)
         left.remove(nxt)
-    improved = True
+    improved = len(seq) <= 60   # swap search grows quickly; skip it on huge lists to stay cool
     while improved:
         improved = False
         for i in range(len(seq)):
@@ -107,10 +107,10 @@ def section_at(info, a, b):
     return max(secs, key=lambda s: min(b, s["end"]) - max(a, s["start"]))
 
 
-def regions(clips, lib, bpm, k):
+def regions(clips, lib, bpm, k, loop=False):
     """Source ranges actually heard during transition k."""
-    items, trans = mixer.plan(clips, lib, bpm)
-    a, b, sec = items[k], items[k + 1], trans[k]["sec"]
+    items, trans = mixer.plan(clips, lib, bpm, loop)
+    a, b, sec = items[k], items[(k + 1) % len(items)], trans[k]["sec"]
     return ((max(0, a["src"][1] - sec * a["rate"]), a["src"][1]),
             (b["src"][0], b["src"][0] + sec * b["rate"]), trans[k])
 
@@ -219,7 +219,7 @@ def analyse_set(clips, bpm, styles=None, progress=lambda f, m: None):
     return out
 
 
-def ai_mix(clips, bpm=0, mode="auto", keep_order=False, allow_overlap=False, minutes=0, progress=lambda f, m: None):
+def ai_mix(clips, bpm=0, mode="auto", keep_order=False, allow_overlap=False, minutes=0, progress=lambda f, m: None, loop=False):
     """clips: [{track, start?, end?}]. Ranges the user picked are never changed. Returns a proposal to review."""
     if len(clips) < 2:
         raise ValueError("AI Mix needs at least two songs")
@@ -246,22 +246,24 @@ def ai_mix(clips, bpm=0, mode="auto", keep_order=False, allow_overlap=False, min
     lib = library.load()
     stems_ok = models.installed("demucs_mlx")
     chosen = []
-    for k in range(len(out) - 1):
+    count = len(out) if loop else len(out) - 1
+    for k in range(count):
         GOV.check()
-        progress(0.4 + 0.6 * k / (len(out) - 1), f"Planning transition {k + 1}/{len(out) - 1}")
-        a, b = dict(infos[k]), dict(infos[k + 1])
+        j = (k + 1) % len(out)
+        progress(0.4 + 0.6 * k / count, f"Planning transition {k + 1}/{count}")
+        a, b = dict(infos[k]), dict(infos[j])
         out[k]["style"] = mode if mode != "auto" else "blend"
         out[k]["bars"] = mixer.DEFAULT_BARS.get(out[k]["style"], 16)
-        ra, rb, tr = regions(out, lib, bpm, k)
+        ra, rb, tr = regions(out, lib, bpm, k, loop)
         a["_out"], b["_in"] = section_at(a, *ra), section_at(b, *rb)
         va, vb = vocals_in(a, ra), vocals_in(b, rb)
         style, why = decide(a, b, va, vb, mode, tr["matched"], allow_overlap, stems_ok)
         out[k].update(style=style, bars=mixer.DEFAULT_BARS[style])
-        ra, rb, tr = regions(out, lib, bpm, k)  # length depends on the style
+        ra, rb, tr = regions(out, lib, bpm, k, loop)  # length depends on the style
         va, vb = vocals_in(a, ra), vocals_in(b, rb)
         s = score(a, b, style, va, vb, tr["matched"])
         chosen.append({"style": style, "bars": out[k]["bars"], "why": why, "scores": s,
                        "out": [round(x, 2) for x in ra], "in": [round(x, 2) for x in rb]})
-    items, trans = mixer.plan(out, lib, bpm)
+    items, trans = mixer.plan(out, lib, bpm, loop)
     length = sum((i["src"][1] - i["src"][0]) / i["rate"] for i in items) - sum(t["sec"] for t in trans)
     return dict(clips=out, bpm=round(bpm, 2), transitions=chosen, seconds=round(length), **summarise(chosen))

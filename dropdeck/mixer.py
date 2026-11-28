@@ -157,22 +157,24 @@ def validate(clips, lib):
         c["bars"] = max(1, min(int(c.get("bars", 16)), 64))
 
 
-def plan(clips, lib, target):
+def plan(clips, lib, target, loop=False):
     """Decide rates, styles, overlap lengths and the source range needed for each clip."""
     infos = [lib[c["track"]] for c in clips]
     rates = [stretch_rate(i["bpm"], target) for i in infos]
     items = [{"info": i, "rate": r or 1.0, "pick": (c["start"], c["end"]), "in": 0, "out": 0}
              for c, i, r in zip(clips, infos, rates)]
     trans = []
-    for k in range(len(clips) - 1):
-        matched = rates[k] is not None and rates[k + 1] is not None
+    count = len(clips)
+    for k in range(count if loop else count - 1):   # looping adds a transition from the last back to the first
+        j = (k + 1) % count
+        matched = rates[k] is not None and rates[j] is not None
         style = clips[k].get("style", "auto")
         if style == "auto":
-            style = choose(infos[k], infos[k + 1], matched)
+            style = choose(infos[k], infos[j], matched)
         elif not matched and style in BEATMATCHED:
             style = "echo"
         bars = min(clips[k]["bars"], 4) if style == "echo" else clips[k]["bars"]
-        a, b = items[k], items[k + 1]
+        a, b = items[k], items[j]
         len_a = (a["pick"][1] - a["pick"][0]) / a["rate"]
         len_b = (b["pick"][1] - b["pick"][0]) / b["rate"]
         bar = 4 * 60 / target
@@ -184,8 +186,8 @@ def plan(clips, lib, target):
         s, e = it["pick"]
         r, dur = it["rate"], it["info"]["duration"]
         # The blend uses audio just outside the pick when the song has it.
-        pre = it["in"] * r if k and s >= it["in"] * r else 0
-        post = it["out"] * r if k < len(items) - 1 and dur - e >= it["out"] * r else 0
+        pre = it["in"] * r if (k or loop) and s >= it["in"] * r else 0
+        post = it["out"] * r if (k < len(items) - 1 or loop) and dur - e >= it["out"] * r else 0
         it["src"] = (s - pre, e + post)
     return items, trans
 
@@ -199,12 +201,18 @@ def segment(item):
     return level(x[:want])
 
 
-def render(clips, target, sink, progress=lambda f, m: None):
+def render(clips, target, sink, progress=lambda f, m: None, loop=False):
     """Streams the mix into sink(audio). Returns tracklist [(seconds, title, transition)]."""
     lib = library.load()
     validate(clips, lib)
-    items, trans = plan(clips, lib, target)
-    tail, written, marks = None, 0, []
+    items, trans = plan(clips, lib, target, loop)
+    tail, written, marks, opening = None, 0, [], None
+
+    def join(a, b, style):
+        if style == "cut":
+            fo, fi = fade_pair(np.linspace(0, 1, len(a), dtype=np.float32))
+            return a * fo + b * fi, "cut"
+        return GOV.run(transition, a, b, style, target)
 
     def emit(x):
         nonlocal written
@@ -222,26 +230,29 @@ def render(clips, target, sink, progress=lambda f, m: None):
             n = min(len(tail), int(len(x) * 0.75))
             emit(tail[:len(tail) - n])
             at = written
-            if trans[k - 1]["style"] == "cut":
-                t = np.linspace(0, 1, n, dtype=np.float32)
-                fo, fi = fade_pair(t)
-                mixed, used = tail[-n:] * fo + x[:n] * fi, "cut"
-            else:
-                mixed, used = GOV.run(transition, tail[-n:], x[:n], trans[k - 1]["style"], target)
+            mixed, used = join(tail[-n:], x[:n], trans[k - 1]["style"])
             emit(mixed)
             head = n
         else:
             at = 0
+            if loop:   # the file starts after the first song's lead-in; the closing blend ends exactly there
+                head = min(int(item["in"] * SR), int(len(x) * 0.45))
+                opening = x[:head].copy()
         marks.append((at / SR, item["info"]["title"], used))
-        keep = int(item["out"] * SR) if k < len(items) - 1 else 0
+        keep = int(item["out"] * SR) if k < len(items) - 1 or loop else 0
         keep = min(keep, len(x) - head)
         body = x[head:len(x) - keep].copy()
-        if k == len(items) - 1:
+        if k == len(items) - 1 and not loop:
             f = min(len(body), SR * 3)
             if f:
                 body[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
         emit(body)
         tail = x[len(x) - keep:].copy()
+    if loop:
+        n = min(len(tail), len(opening))
+        emit(tail[:len(tail) - n])
+        if n:
+            emit(join(tail[-n:], opening[-n:], trans[-1]["style"])[0])
     return marks
 
 
@@ -250,16 +261,18 @@ def stamp(sec):
     return f"{h}:{rem // 60:02d}:{rem % 60:02d}"
 
 
-def export(clips, target, fmt="mp3", progress=lambda f, m: None):
-    if fmt not in ("mp3", "wav"):
+def export(clips, target, fmt="mp3", progress=lambda f, m: None, loop=False, folder=None):
+    if fmt not in ("mp3", "wav", "play"):
         raise ValueError("format must be mp3 or wav")
-    name = time.strftime("mix-%Y%m%d-%H%M%S")
-    out = OUTPUT / f"{name}.{fmt}"
-    codec = ["-c:a", "libmp3lame", "-b:a", "320k"] if fmt == "mp3" else ["-c:a", "pcm_s24le", "-rf64", "auto"]
+    name = time.strftime("mix-%Y%m%d-%H%M%S") + f"-{time.time_ns() % 1000:03d}"
+    out = (folder or OUTPUT) / f"{name}.{'mp3' if fmt == 'mp3' else 'wav'}"
+    # "play" is 16-bit WAV: nearly free to play back and it loops without MP3 padding gaps
+    codec = {"mp3": ["-c:a", "libmp3lame", "-b:a", "320k"], "wav": ["-c:a", "pcm_s24le", "-rf64", "auto"],
+             "play": ["-c:a", "pcm_s16le", "-rf64", "auto"]}[fmt]
     proc = subprocess.Popen([ffmpeg_bin(), "-v", "error", "-f", "f32le", "-ac", "2", "-ar", str(SR), "-i", "-",
                              *codec, "-threads", "2", "-y", str(out)], stdin=subprocess.PIPE)
     try:
-        marks = render(clips, target, lambda x: proc.stdin.write(x.tobytes()), progress)
+        marks = render(clips, target, lambda x: proc.stdin.write(x.tobytes()), progress, loop)
         proc.stdin.close()
         if proc.wait():
             raise RuntimeError("encoding failed")
@@ -272,15 +285,15 @@ def export(clips, target, fmt="mp3", progress=lambda f, m: None):
     return out, marks
 
 
-def preview(clips, index, target, path, context=8.0):
+def preview(clips, index, target, path, context=8.0, loop=False):
     """Render only one transition with a few seconds either side."""
     from .core import write_wav
     lib = library.load()
     validate(clips, lib)
-    if not 0 <= index < len(clips) - 1:
+    if not 0 <= index < len(clips) - (0 if loop else 1):
         raise ValueError("No transition there")
-    items, trans = plan(clips, lib, target)
-    a, b, tr = items[index], items[index + 1], trans[index]
+    items, trans = plan(clips, lib, target, loop)
+    a, b, tr = items[index], items[(index + 1) % len(items)], trans[index]
     # decode just what is audible: the tail of A and the head of B
     a_need = (tr["sec"] + context) * a["rate"]
     b_need = (tr["sec"] + context) * b["rate"]
