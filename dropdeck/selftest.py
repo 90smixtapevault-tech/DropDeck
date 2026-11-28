@@ -1,8 +1,8 @@
 """Checks the real models and (optionally) live share links. Fails loudly if a fallback was used."""
 import os, platform, shutil, tempfile, time
 import numpy as np
-from . import models, importers
-from .core import SR, GOV, thermal_state
+from . import models, importers, library, mixer
+from .core import SR, GOV, thermal_state, write_wav
 
 
 def run():
@@ -39,17 +39,36 @@ def run():
         s = models.stems(x)
         assert s is not None, models.errors.get("stems", "not installed")
         assert all(v.shape == x.shape and np.isfinite(v).all() for v in s.values())
+        # the leftover is added to "other", so also make sure the model itself separated something
+        assert np.abs(s["drums"]).max() > .05, "drum stem is silent on a click track"
 
     def director():
         plan, engine = models.direct("long smooth blends", ["A (124 bpm)", "B (126 bpm)"])
         assert engine == "local AI model", f"fell back: {models.errors.get('director')}"
         return plan
 
+    def full_mix():
+        with tempfile.TemporaryDirectory() as td:
+            wav = os.path.join(td, "song.wav")
+            write_wav(wav, tone(60))
+            tid = library.add(wav, "selftest")
+            try:
+                clip = {"track": tid, "start": 10, "end": 40, "style": "stems", "bars": 4}
+                out, marks = mixer.export([dict(clip), dict(clip)], 120, "mp3")
+                size = out.stat().st_size
+                out.unlink()
+                out.with_suffix(".txt").unlink()
+                assert marks[1][2] == "stems", f"fell back to {marks[1][2]}: {models.errors}"
+                return f"{size} byte mp3, engine {library.load()[tid]['engine']}"
+            finally:
+                library.remove(tid)
+
     print(platform.platform(), platform.machine(), "thermal state:", thermal_state())
     check("model download", download)
     check("beat model", beats)
     check("stem model", stems)
     check("instruction model", director)
+    check("stem-blended mix export", full_mix)
     for var in ("DRIVE_TEST_LINK", "DROPBOX_TEST_LINK"):
         link = os.environ.get(var)
         if not link:

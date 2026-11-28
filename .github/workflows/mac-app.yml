@@ -33,13 +33,19 @@ jobs:
             --collect-all rotary_embedding_torch --collect-all imageio_ffmpeg --collect-all gdown \
             --recursive-copy-metadata mlx_lm \
             packaging/launcher.py
+      - name: Record the re-signed library hash, then re-seal the app
+        run: |
+          python packaging/fix_record.py dist/DropDeck.app
+          codesign --force --sign - dist/DropDeck.app
+          codesign --verify --deep --strict dist/DropDeck.app
       - name: Test the app window
         run: DROPDECK_SMOKE=1 dist/DropDeck.app/Contents/MacOS/DropDeck || { cat "$HOME/Library/Application Support/DropDeck/dropdeck.log"; exit 1; }
       - name: Test real models and links inside the built app
         env:
           DRIVE_TEST_LINK: ${{ inputs.drive_link }}
           DROPBOX_TEST_LINK: ${{ inputs.dropbox_link }}
-        run: dist/DropDeck.app/Contents/MacOS/DropDeck --selftest
+        # bare PATH, like an app opened from Finder: only what is inside the app may be used
+        run: PATH=/usr/bin:/bin dist/DropDeck.app/Contents/MacOS/DropDeck --selftest
       - name: Make DMG
         run: |
           mkdir dmg && cp -R dist/DropDeck.app dmg/ && ln -s /Applications dmg/Applications
