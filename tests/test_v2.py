@@ -144,7 +144,9 @@ for style in mixer.DEFAULT_BARS:
     mixer.render(clips, 125, parts.append, loop=True)
     y = np.concatenate(parts)
     assert np.abs(y[0] - y[-1]).max() <= .1, (style, float(np.abs(y[0] - y[-1]).max()))
-assert c.post("/api/awake", headers=H, json={"on": True}).json == {"awake": False}  # not a Mac here
+# idle-sleep prevention starts only on a Mac, and stops again
+assert c.post("/api/awake", headers=H, json={"on": True}).json == {"awake": sys.platform == "darwin"}
+assert c.post("/api/awake", headers=H, json={"on": False}).json == {"awake": False}
 c.delete(f"/api/playlists/{pid}", headers=H)
 assert db.playlists() == []
 print("V2 PASSED")
