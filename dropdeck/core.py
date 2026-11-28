@@ -62,10 +62,10 @@ def thermal_state():
 class Governor:
     """Keeps the machine cool: one job at a time, rests between work, pauses on heat.
     It cannot control the fans; it limits how hard and how continuously we work."""
-    MODES = {"cool": (1.5, 1), "balanced": (0.5, 2), "fast": (0.0, 3)}  # rest ratio, pause level
+    MODES = {"quiet": (2.0, 1), "balanced": (0.5, 2), "performance": (0.0, 3)}  # rest ratio, pause level
 
     def __init__(self):
-        self.mode = "cool"
+        self.mode = "quiet"
         self.cancel = threading.Event()
         self.note = ""
 

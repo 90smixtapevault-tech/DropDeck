@@ -1,12 +1,12 @@
 """Checks the real models and (optionally) live share links. Fails loudly if a fallback was used."""
 import os, platform, shutil, tempfile, time
 import numpy as np
-from . import models, importers, library, mixer
+from . import models, importers, library, mixer, planner, stats
 from .core import SR, GOV, thermal_state, write_wav
 
 
 def run():
-    GOV.mode = "fast"
+    GOV.mode = "performance"
     failed = []
 
     def check(name, fn):
@@ -63,12 +63,38 @@ def run():
             finally:
                 library.remove(tid)
 
+    def ai_mix():
+        with tempfile.TemporaryDirectory() as td:
+            ids = []
+            for n, gain in enumerate((.6, .8, 1.0)):
+                wav = os.path.join(td, f"{n}.wav")
+                write_wav(wav, tone(60 + n) * gain)
+                ids.append(library.add(wav, f"selftest {n}"))
+            try:
+                plan = planner.ai_mix([{"track": i} for i in ids])
+                assert len(plan["transitions"]) == 2 and plan["scores"]["vocal"] is not None, plan
+                assert all(library.load()[i]["sections"][0]["vocals"] is not None for i in ids)
+                out, _ = mixer.export(plan["clips"], plan["bpm"], "mp3")
+                for f in out.parent.glob(out.stem + "*"):
+                    f.unlink()
+                return [t["style"] for t in plan["transitions"]]
+            finally:
+                for i in ids:
+                    library.remove(i)
+
+    def meters():
+        s = stats.read()
+        assert s["cpu"] is not None and s["heat"], s
+        return s
+
     print(platform.platform(), platform.machine(), "thermal state:", thermal_state())
     check("model download", download)
     check("beat model", beats)
     check("stem model", stems)
     check("instruction model", director)
     check("stem-blended mix export", full_mix)
+    check("AI Mix end to end", ai_mix)
+    check("meters", meters)
     for var in ("DRIVE_TEST_LINK", "DROPBOX_TEST_LINK"):
         link = os.environ.get(var)
         if not link:

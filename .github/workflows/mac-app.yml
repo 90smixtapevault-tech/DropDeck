@@ -19,6 +19,7 @@ jobs:
         run: |
           pip install -r requirements.txt
           python tests/test_e2e.py
+          python tests/test_v2.py
           python tests/test_long.py
       - name: Install model libraries
         run: pip install -r requirements-models.txt pyinstaller certifi
@@ -30,7 +31,7 @@ jobs:
             --hidden-import dropdeck.selftest \
             --collect-all mlx --collect-all mlx_lm --collect-all demucs_mlx \
             --collect-all mlx_audio_io --collect-all mlx_spectro --collect-all beat_this \
-            --collect-all rotary_embedding_torch --collect-all imageio_ffmpeg --collect-all gdown \
+            --collect-all psutil --collect-all rotary_embedding_torch --collect-all imageio_ffmpeg --collect-all gdown \
             --recursive-copy-metadata mlx_lm \
             packaging/launcher.py
       - name: Record the re-signed library hash, then re-seal the app

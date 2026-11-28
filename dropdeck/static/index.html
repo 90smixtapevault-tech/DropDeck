@@ -3,37 +3,56 @@
 <title>DropDeck</title><link rel="stylesheet" href="/static/style.css"></head><body>
 <header>
   <h1>DropDeck</h1>
-  <span id="models"></span><button id="getModels">Download models</button>
+  <span id="models" class="dim"></span><button id="getModels">Download models</button>
   <span class="grow"></span>
-  <span id="heat"></span>
-  <label>Fan mode <select id="mode"><option value="cool">Cool (quietest)</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></label>
+  <span id="meters"></span>
+  <label>Mode <select id="mode"><option value="quiet">Quiet (recommended)</option><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label>
 </header>
 <div id="status"><span id="statusText">Ready</span><progress id="bar" value="0" max="1"></progress><button id="cancel">Stop</button></div>
 <main>
   <section id="left">
-    <h2>1. Add music</h2>
-    <div id="drop">Drop MP3s here or <label class="link">choose files<input id="files" type="file" multiple accept="audio/*" hidden></label></div>
+    <h2>Music</h2>
+    <div id="drop">Drop audio here or <label class="link">choose files<input id="files" type="file" multiple accept="audio/*" hidden></label></div>
     <div class="row"><input id="folder" placeholder="Folder path"><button id="choose">Choose…</button><button id="addFolder">Add folder</button></div>
     <div class="row"><input id="link" placeholder="Google Drive or Dropbox share link"><button id="addLink">Add link</button></div>
     <div class="row"><label class="btn">Music / iTunes library XML<input id="xml" type="file" accept=".xml" hidden></label>
       <select id="playlists" hidden></select><button id="addPlaylist" hidden>Add playlist</button></div>
+    <h2>Crates <span class="dim">(drag songs onto one)</span></h2>
+    <div id="crates" class="row wrap"></div>
+    <div class="row"><input id="crateName" placeholder="New crate name"><button id="newCrate">Add crate</button><button id="delCrate" hidden>Delete crate</button></div>
+    <div class="row"><input id="search" placeholder="Search songs and notes"><button id="tickAll">Tick all</button></div>
     <ul id="tracks"></ul>
   </section>
   <section id="right">
-    <h2>2. Pick the spots you like</h2>
-    <p id="trackTitle" class="dim">Click a track on the left.</p>
-    <canvas id="wave" height="130"></canvas>
+    <div id="ai">
+      <div class="row wrap">
+        <button id="aimix" class="primary big">AI Mix</button>
+        <label>Mix style <select id="aiStyle"></select></label>
+        <label>Length <select id="minutes"><option value="0">Full songs</option><option value="30">30 min</option><option value="60">60 min</option><option value="90">90 min</option><option value="120">120 min</option></select></label>
+        <label><input type="checkbox" id="keepOrder"> Keep my order</label>
+        <label><input type="checkbox" id="overlap"> Allow vocal overlap</label>
+      </div>
+      <div class="dim" id="aiHint">Tick songs on the left, or build picks below, then press AI Mix. Nothing is rendered until you press Create mix.</div>
+    </div>
+
+    <h2>Song</h2>
+    <p id="trackTitle" class="dim">Click a song on the left.</p>
+    <canvas id="wave"></canvas>
     <audio id="player" controls></audio>
     <div class="row wrap">
       <span id="sel" class="dim">Drag across the waveform to select.</span><span class="grow"></span>
       <label><input type="checkbox" id="snap" checked> Snap to bars</label>
-      <button id="playSel">Play selection</button><button id="whole">Whole song</button><button id="addPick" class="primary">Add pick to set</button>
+      <button id="playSel">Play selection</button><button id="whole">Whole song</button><button id="fav">Save favorite</button><button id="cue">Add cue here</button><button id="addPick" class="primary">Add pick to set</button>
     </div>
     <div class="row wrap" id="suggest"></div>
+    <div class="row wrap" id="sectionList"></div>
+    <div class="row"><textarea id="notes" rows="2" placeholder="Notes for this song" disabled></textarea></div>
+    <div id="past" class="dim"></div>
 
-    <h2>3. Your set</h2>
-    <div class="row"><input id="instruction" placeholder="Tell the AI: e.g. long smooth blends, never let vocals overlap, echo out into the last one"><button id="direct">Apply to transitions</button></div>
+    <h2>Your set <button id="clearSet">Clear</button></h2>
+    <div class="row"><input id="instruction" placeholder="Tell the AI: e.g. long smooth blends, echo out into the last one"><button id="direct">Apply to transitions</button></div>
     <ol id="set"></ol>
+    <div id="report"></div>
     <div class="row wrap">
       <label>Set BPM <input id="bpm" type="number" min="60" max="200" step="0.5" placeholder="auto"></label>
       <label>Format <select id="format"><option>mp3</option><option>wav</option></select></label>

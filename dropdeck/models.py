@@ -47,7 +47,8 @@ def beat_model():
         import torch
         from beat_this.inference import Audio2Beats
         torch.set_num_threads(2)
-        dev = "mps" if torch.backends.mps.is_available() else "cpu"
+        # the beat model is small: in quiet mode keep it off the GPU
+        dev = "mps" if torch.backends.mps.is_available() and GOV.mode != "quiet" else "cpu"
         _loaded["beats"] = Audio2Beats(checkpoint_path="final0", device=dev, dbn=False)
         _mark("beats")
     return _loaded["beats"]
@@ -163,7 +164,7 @@ def low_high(x, hz=180):
 
 
 # ---------- director (text instructions -> transition settings) ----------
-STYLES = ("auto", "blend", "stems", "drums_first", "echo", "filter", "cut")
+STYLES = ("auto", "blend", "long", "club", "radio", "megamix", "echo", "filter", "cut", "drums_first", "lift", "stems")
 
 
 def direct(instruction, clips):
@@ -173,8 +174,9 @@ def direct(instruction, clips):
         try:
             from mlx_lm import generate
             model, tok = llm()
-            sys = ("You plan DJ transitions. Styles: blend (smooth EQ crossfade), stems (vocal-safe stem swap), "
-                   "drums_first, echo (echo out), filter (filter sweep), cut, auto. bars is 4, 8, 16 or 32. "
+            sys = ("You plan DJ transitions. Styles: blend (smooth), long, club, radio, megamix, echo (echo out), "
+                   "filter (filter sweep), cut (quick cut), drums_first (drum mix), lift (energy lift), "
+                   "stems (vocal-safe), auto. bars is 4, 8, 16 or 32. "
                    f"Reply with ONLY a JSON array of exactly {n} objects like "
                    '{"style":"blend","bars":16}, one per transition in order.')
             user = "Tracks in order:\n" + "\n".join(f"{i+1}. {c}" for i, c in enumerate(clips)) + \
@@ -202,7 +204,8 @@ def _clean(r):
 def _keywords(text, n):
     t = text.lower()
     style = "auto"
-    for name, words in (("echo", ("echo",)), ("filter", ("filter", "sweep")), ("drums_first", ("drum",)),
+    for name, words in (("lift", ("lift", "energy", "build")), ("megamix", ("megamix",)), ("club", ("club",)),
+                        ("radio", ("radio",)), ("long", ("long blend",)), ("echo", ("echo",)), ("filter", ("filter", "sweep")), ("drums_first", ("drum",)),
                         ("stems", ("vocal", "acapella", "stem")), ("cut", ("cut", "hard", "slam")),
                         ("blend", ("smooth", "blend", "seamless"))):
         if any(w in t for w in words):

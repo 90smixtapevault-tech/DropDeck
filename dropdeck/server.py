@@ -3,7 +3,7 @@ import json, queue, secrets, shutil, subprocess, tempfile, threading, time, uuid
 from pathlib import Path
 from flask import Flask, request, jsonify, send_file, send_from_directory, abort
 from .core import HOME, OUTPUT, GOV, IS_MAC, Cancelled, thermal_state
-from . import library, mixer, models, importers
+from . import library, mixer, models, importers, planner, stats, db, sections
 
 TOKEN = secrets.token_urlsafe(24)
 STATIC = Path(__file__).parent / "static"
@@ -69,8 +69,11 @@ def static_file(name):
 
 @app.get("/api/state")
 def state():
-    return jsonify(tracks=list(library.load().values()), jobs=list(jobs.values())[-12:], models=models.status(),
-                   thermal=thermal_state(), mode=GOV.mode, note=GOV.note, output=str(OUTPUT))
+    rev = db.revision
+    same = request.args.get("rev") == str(rev)
+    return jsonify(rev=rev, tracks=None if same else list(library.load().values()),
+                   crates=None if same else db.crates(), jobs=list(jobs.values())[-12:],
+                   models=models.status(), stats=stats.read(), mode=GOV.mode, note=GOV.note, output=str(OUTPUT))
 
 
 @app.post("/api/mode")
@@ -133,17 +136,79 @@ def upload():
 
 @app.get("/api/set")
 def get_set():
-    try:
-        return jsonify(json.loads((HOME / "set.json").read_text()))
-    except (OSError, ValueError):
-        return jsonify(clips=[], bpm="")
+    saved = db.get("set")
+    if saved is None:
+        try:  # version 1 kept the set in a file
+            saved = json.loads((HOME / "set.json").read_text())
+        except (OSError, ValueError):
+            saved = {"clips": [], "bpm": ""}
+    return jsonify(saved)
 
 
 @app.post("/api/set")
 def save_set():
     d = request.json
-    (HOME / "set.json").write_text(json.dumps({"clips": d.get("clips", []), "bpm": d.get("bpm") or ""}))
+    db.put("set", {"clips": d.get("clips", []), "bpm": d.get("bpm") or ""})
     return jsonify(ok=True)
+
+
+@app.post("/api/crates")
+def new_crate():
+    db.add_crate(request.json.get("name", ""))
+    return jsonify(ok=True)
+
+
+@app.delete("/api/crates/<int:cid>")
+def drop_crate(cid):
+    db.delete_crate(cid)
+    return jsonify(ok=True)
+
+
+@app.post("/api/crates/<int:cid>/<tid>")
+def crate_member(cid, tid):
+    db.crate_set(cid, tid, bool(request.json.get("member", True)))
+    return jsonify(ok=True)
+
+
+@app.post("/api/track/<tid>")
+def annotate(tid):
+    info = library.load().get(tid)
+    if not info:
+        abort(404)
+    d = request.json
+    spans = d.get("favorites")
+    if spans is not None:
+        spans = [[float(a), float(b)] for a, b in spans][:50]
+    cues = d.get("cues")
+    if cues is not None:
+        cues = sorted(float(c) for c in cues)[:64]
+    db.annotate(tid, d.get("notes"), spans, cues)
+    if d.get("section") is not None:  # the user corrects a section label
+        i, label = int(d["section"]["index"]), d["section"]["label"]
+        if label not in sections.LABELS or not 0 <= i < len(info.get("sections", [])):
+            raise ValueError("Unknown section")
+        info["sections"][i]["label"] = label
+        db.save_track(info)
+    return jsonify(ok=True)
+
+
+@app.get("/api/history/<tid>")
+def history(tid):
+    return jsonify(history=db.history(tid))
+
+
+@app.post("/api/aimix")
+def aimix():
+    d = request.json
+    clips = d.get("clips") or []
+    bpm = float(d.get("bpm") or 0)
+    if bpm and not 60 <= bpm <= 200:
+        raise ValueError("Set BPM must be between 60 and 200")
+    if len(clips) < 2:
+        raise ValueError("Tick at least two songs (or add two picks)")
+    return submit("AI Mix", lambda p: planner.ai_mix(
+        clips, bpm, d.get("style", "auto"), bool(d.get("keep_order")), bool(d.get("allow_overlap")),
+        max(0.0, min(float(d.get("minutes") or 0), 600)), p))
 
 
 @app.post("/api/choose-folder")
@@ -155,13 +220,14 @@ def choose_folder():
     return jsonify(path=r.stdout.strip())  # empty when the dialog is cancelled
 
 
-def prune_cache(days=7):
-    for p in [*(HOME / "cache").glob("*.npz"), *(HOME / "incoming").iterdir()]:
+def prune_incoming(days=7):
+    # analysis and stem results are kept; only leftover imports are cleared
+    for p in (HOME / "incoming").iterdir():
         if time.time() - p.stat().st_mtime > days * 86400:
             shutil.rmtree(p) if p.is_dir() else p.unlink()
 
 
-prune_cache()
+prune_incoming()
 
 
 @app.post("/api/folder")
@@ -263,8 +329,15 @@ def render():
 
     def job(p):
         out, marks = mixer.export(clips, bpm, fmt, p)
+        report = None
+        if len(clips) > 1:
+            trans = planner.analyse_set(clips, bpm, [m[2] for m in marks[1:]], p)
+            for k, t in enumerate(trans):
+                db.log_transition(clips[k]["track"], clips[k + 1]["track"], t["style"], clips[k]["bars"],
+                                  t["scores"]["overall"])
+            report = planner.summarise(trans)
         p(1, f"Saved {out.name}")
-        return {"file": out.name, "tracklist": [[mixer.stamp(s), t, u] for s, t, u in marks]}
+        return {"file": out.name, "tracklist": [[mixer.stamp(s), t, u] for s, t, u in marks], "report": report}
     return submit("Mix", job)
 
 

@@ -3,10 +3,14 @@ import subprocess, time
 import numpy as np
 from scipy.signal import butter, sosfilt
 from .core import SR, OUTPUT, GOV, decode, ffmpeg_bin
-from . import models, library
+from . import models, library, plugins
 
 MAX_STRETCH = 0.12
-BEATMATCHED = {"blend", "stems", "drums_first", "filter"}
+BEATMATCHED = {"blend", "long", "club", "radio", "megamix", "stems", "drums_first", "filter", "lift"}
+DEFAULT_BARS = {"blend": 16, "long": 32, "club": 16, "radio": 4, "megamix": 8, "echo": 4, "filter": 8, "cut": 1,
+                "drums_first": 16, "lift": 8, "stems": 16}
+# styles in which both songs' full vocals can be heard at the same time
+OVERLAPS_VOCALS = {"blend", "long", "club", "radio", "megamix", "filter", "drums_first"}
 
 
 def stretch_rate(bpm, target):
@@ -41,7 +45,8 @@ def transition(a, b, style, bpm):
     if style in ("stems", "drums_first"):
         sa, sb = models.stems(a), models.stems(b)
         if sa is None or sb is None:
-            style = "blend"
+            # never fall back to something that could layer two voices
+            return transition(a, b, "echo", bpm)
     if style == "stems":      # vocal-safe: A's vocal leaves before B's arrives, one bassline at a time
         out = (sa["drums"] * (1 - ramp(t, .4, .75)) + sb["drums"] * ramp(t, .0, .45)
                + sa["bass"] * (1 - ramp(t, .48, .52)) + sb["bass"] * ramp(t, .48, .52)
@@ -53,7 +58,28 @@ def transition(a, b, style, bpm):
         swap = ramp(t, .5, .56)
         out = (sa["drums"] * (1 - ramp(t, .5, .9)) + sb["drums"] * ramp(t, .0, .3)
                + rest_a * (1 - swap) + rest_b * swap)
-    elif style == "blend":
+    elif style in ("club", "radio", "megamix"):
+        la, ha = models.low_high(a)
+        lb, hb = models.low_high(b)
+        if style == "club":      # both on top through the middle, a hard bass swap on the half
+            swap = ramp(t, .495, .505)
+            out = ha * (1 - ramp(t, .7, 1.0)) + hb * ramp(t, .0, .3) + la * (1 - swap) + lb * swap
+        elif style == "radio":   # short, plain equal-power crossfade
+            fo, fi = fade_pair(ramp(t, 0, 1)[:, 0])
+            out = a * fo + b * fi
+        else:                    # megamix: tease the next song's top end, then switch on the half
+            swap = ramp(t, .48, .52)
+            out = (la + ha) * (1 - swap) + lb * swap + hb * np.maximum(.35 * ramp(t, .0, .25), swap)
+    elif style == "lift":        # thin the outgoing song, then drop the incoming one on the half
+        wet = a
+        thin = a.copy()
+        for i, hz in enumerate((150, 400, 900, 2000)):
+            wet = sosfilt(butter(2, hz, "high", fs=SR, output="sos"), a, axis=0).astype(np.float32)
+            w = ramp(t, i * .11, (i + 1) * .11)
+            thin = thin * (1 - w) + wet * w
+        drop = ramp(t, .498, .502)
+        out = thin * (1 - drop) + b * drop
+    elif style in ("blend", "long"):
         la, ha = models.low_high(a)
         lb, hb = models.low_high(b)
         swap = ramp(t, .47, .53)
@@ -87,6 +113,7 @@ def transition(a, b, style, bpm):
 
 
 def choose(info_a, info_b, matched):
+    """Fallback for "auto" in a hand-built set. AI Mix makes a fuller choice in planner.py."""
     if not matched:
         return "echo"
     if keys_clash(info_a["camelot"], info_b["camelot"]):
@@ -241,7 +268,7 @@ def export(clips, target, fmt="mp3", progress=lambda f, m: None):
         proc.wait()
         out.unlink(missing_ok=True)
         raise
-    (OUTPUT / f"{name}.txt").write_text("".join(f"{stamp(s)}  {t}  [{u}]\n" for s, t, u in marks))
+    plugins.run_exports(out, marks)
     return out, marks
 
 

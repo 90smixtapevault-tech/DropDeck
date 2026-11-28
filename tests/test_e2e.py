@@ -47,7 +47,7 @@ def wait(r):
 
 assert c.get("/api/state").status_code == 403
 assert c.get("/api/state", headers=H, base_url="http://evil.example").status_code == 403
-c.post("/api/mode", json={"mode": "fast"}, headers=H)
+c.post("/api/mode", json={"mode": "performance"}, headers=H)
 wait(c.post("/api/folder", json={"path": str(folder)}, headers=H))
 tr = {t["title"]: t for t in c.get("/api/state", headers=H).json["tracks"]}
 assert len(tr) == 3

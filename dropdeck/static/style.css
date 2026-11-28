@@ -12,3 +12,6 @@ ul,ol{list-style:none;padding:0;margin:0}li{display:flex;gap:8px;align-items:cen
 #set li{flex-wrap:wrap}#set .trans{flex-basis:100%;display:flex;gap:6px;align-items:center;padding-left:24px;color:var(--dim)}
 canvas{width:100%;height:130px;background:var(--panel);border-radius:8px;cursor:crosshair;touch-action:none}audio{width:100%;margin-top:6px}
 progress{width:220px;accent-color:var(--accent)}#statusText{flex:1}input[type=number]{width:80px}pre{white-space:pre-wrap;color:var(--dim)}
+#wave{height:170px}.big{font-size:16px;padding:9px 22px}#ai{padding-top:10px}textarea{flex:1;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+.chip{border-radius:14px;padding:3px 10px}.chip.on,.chip.over{border-color:var(--accent);background:#2a2110}#meters{color:var(--dim);font-variant-numeric:tabular-nums}
+header{flex-wrap:wrap}.sec{border-left-width:5px}.warn{color:#ff8a65}#report{margin:8px 0}#report ul li{border:0;padding:2px 0}.why{flex-basis:100%;padding-left:24px;color:var(--dim)}h2 button{text-transform:none}

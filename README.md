@@ -1,4 +1,15 @@
-# DropDeck 0.1 — local DJ mixes on Apple Silicon
+# DropDeck 2 — quiet AI megamix workstation for Apple Silicon
+
+## V2
+- **AI Mix:** tick songs, press AI Mix, review order, transitions and scores, then **Create mix**. Your own picks are never moved.
+- **Vocal clash prevention:** transition regions are checked with the stem model; layering voices needs **Allow vocal overlap**.
+- **Crates, notes, favorites, cues, history** in a local SQLite library. Unchanged files are not re-analysed.
+- **Modes:** Quiet (default), Balanced, Performance, with heat, CPU, GPU and memory readings.
+- Exports a tracklist, YouTube chapters and a cue sheet. `dropdeck/plugins.py` is where new export plugins go.
+
+**Honest limits:** ordering, styles and scores are rules working on the analysis. Section names (verse, chorus and so
+on) are estimates from loudness and short stem excerpts: check and correct them. Scores do not come from listening to
+the finished mix. Cover art, video and music-generation plugins are not built.
 
 ## Install
 1. Unzip.
@@ -22,7 +33,7 @@ Mixes and tracklists are saved in `~/Music/DropDeck Mixes`.
 - If a model is missing, a basic fallback is used and the status bar / track title says so.
 
 ## Heat
-One job at a time; stems are separated only for the blend sections; **Cool** mode rests 1.5x as long as it
+One job at a time; stems are separated only for the blend sections; **Quiet** mode rests twice as long as it
 works and pauses when macOS reports warmth. It cannot control the fans directly. Long mixes are streamed to
 disk, so length does not increase memory use.
 

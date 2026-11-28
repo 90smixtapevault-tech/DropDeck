@@ -10,7 +10,7 @@ import numpy as np
 from dropdeck.core import SR, GOV, write_wav, run_ffmpeg
 from dropdeck import library, mixer
 
-GOV.mode = "fast"
+GOV.mode = "performance"
 t = np.arange(SR * 240) / SR
 x = (.1 * np.sin(2 * np.pi * 220 * t)).astype(np.float32)
 x[::SR // 2] = .9
@@ -34,6 +34,6 @@ def mix(n):
 
 
 _, short = mix(4)
-mins, long = mix(28)
-assert mins > 60 and long < short * 1.25 + 50
+mins, long = mix(50)
+assert mins > 120 and long < short * 1.25 + 50
 print("LONG MIX PASSED")
