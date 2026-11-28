@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DropDeck</title><link rel="stylesheet" href="/static/style.css"></head><body>
+<header>
+  <h1>DropDeck</h1>
+  <span id="models"></span><button id="getModels">Download models</button>
+  <span class="grow"></span>
+  <span id="heat"></span>
+  <label>Fan mode <select id="mode"><option value="cool">Cool (quietest)</option><option value="balanced">Balanced</option><option value="fast">Fast</option></select></label>
+</header>
+<div id="status"><span id="statusText">Ready</span><progress id="bar" value="0" max="1"></progress><button id="cancel">Stop</button></div>
+<main>
+  <section id="left">
+    <h2>1. Add music</h2>
+    <div id="drop">Drop MP3s here or <label class="link">choose files<input id="files" type="file" multiple accept="audio/*" hidden></label></div>
+    <div class="row"><input id="folder" placeholder="Folder path"><button id="choose">Choose…</button><button id="addFolder">Add folder</button></div>
+    <div class="row"><input id="link" placeholder="Google Drive or Dropbox share link"><button id="addLink">Add link</button></div>
+    <div class="row"><label class="btn">Music / iTunes library XML<input id="xml" type="file" accept=".xml" hidden></label>
+      <select id="playlists" hidden></select><button id="addPlaylist" hidden>Add playlist</button></div>
+    <ul id="tracks"></ul>
+  </section>
+  <section id="right">
+    <h2>2. Pick the spots you like</h2>
+    <p id="trackTitle" class="dim">Click a track on the left.</p>
+    <canvas id="wave" height="130"></canvas>
+    <audio id="player" controls></audio>
+    <div class="row wrap">
+      <span id="sel" class="dim">Drag across the waveform to select.</span><span class="grow"></span>
+      <label><input type="checkbox" id="snap" checked> Snap to bars</label>
+      <button id="playSel">Play selection</button><button id="whole">Whole song</button><button id="addPick" class="primary">Add pick to set</button>
+    </div>
+    <div class="row wrap" id="suggest"></div>
+
+    <h2>3. Your set</h2>
+    <div class="row"><input id="instruction" placeholder="Tell the AI: e.g. long smooth blends, never let vocals overlap, echo out into the last one"><button id="direct">Apply to transitions</button></div>
+    <ol id="set"></ol>
+    <div class="row wrap">
+      <label>Set BPM <input id="bpm" type="number" min="60" max="200" step="0.5" placeholder="auto"></label>
+      <label>Format <select id="format"><option>mp3</option><option>wav</option></select></label>
+      <span id="length" class="dim"></span><span class="grow"></span>
+      <button id="render" class="primary">Create mix</button>
+    </div>
+    <audio id="out" controls hidden></audio>
+    <pre id="tracklist"></pre>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body></html>

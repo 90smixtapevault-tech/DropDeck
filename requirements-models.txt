@@ -1,0 +1,9 @@
+demucs-mlx>=1.6
+torch>=2.4
+torchaudio>=2.4
+tqdm
+einops
+soxr
+rotary-embedding-torch
+beat-this
+mlx-lm

@@ -1,0 +1,48 @@
+name: Build and test Mac app
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      drive_link: {description: "Public Google Drive audio link to test", required: false}
+      dropbox_link: {description: "Public Dropbox audio link to test", required: false}
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15   # Apple Silicon
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: Engine tests (before model libraries are installed)
+        run: |
+          pip install -r requirements.txt
+          python tests/test_e2e.py
+          python tests/test_long.py
+      - name: Install model libraries
+        run: pip install -r requirements-models.txt pyinstaller certifi
+      - name: Build DropDeck.app
+        run: |
+          pyinstaller --noconfirm --windowed --name DropDeck --target-arch arm64 \
+            --osx-bundle-identifier local.dropdeck --paths . \
+            --add-data "dropdeck/static:dropdeck/static" \
+            --hidden-import dropdeck.selftest \
+            --collect-all mlx --collect-all mlx_lm --collect-all demucs_mlx \
+            --collect-all mlx_audio_io --collect-all mlx_spectro --collect-all beat_this \
+            --collect-all rotary_embedding_torch --collect-all imageio_ffmpeg --collect-all gdown \
+            --recursive-copy-metadata mlx_lm \
+            packaging/launcher.py
+      - name: Test the app window
+        run: DROPDECK_SMOKE=1 dist/DropDeck.app/Contents/MacOS/DropDeck || { cat "$HOME/Library/Application Support/DropDeck/dropdeck.log"; exit 1; }
+      - name: Test real models and links inside the built app
+        env:
+          DRIVE_TEST_LINK: ${{ inputs.drive_link }}
+          DROPBOX_TEST_LINK: ${{ inputs.dropbox_link }}
+        run: dist/DropDeck.app/Contents/MacOS/DropDeck --selftest
+      - name: Make DMG
+        run: |
+          mkdir dmg && cp -R dist/DropDeck.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname DropDeck -srcfolder dmg -ov -format UDZO DropDeck.dmg
+      - uses: actions/upload-artifact@v4
+        with: {name: DropDeck-dmg, path: DropDeck.dmg}
